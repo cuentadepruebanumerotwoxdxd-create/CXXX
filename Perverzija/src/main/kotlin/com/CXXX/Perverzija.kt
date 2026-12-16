@@ -6,20 +6,18 @@ import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.MainPageRequest
 import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SearchResponseList
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.fixUrlNull
 import com.lagradost.cloudstream3.mainPageOf
-import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.newMovieLoadResponse
-import com.lagradost.cloudstream3.SearchResponseList
-import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.net.URLEncoder
 
@@ -30,21 +28,7 @@ class Perverzija : MainAPI() {
 
     override val hasDownloadSupport = true
     override val hasMainPage = true
-
-    private val cfInterceptor by lazy { CloudflareKiller() }
-
-    private suspend fun fastGet(url: String): Document {
-        return try {
-            val res = app.get(url, timeout = 15L)
-            if (res.code == 403 || res.code == 503) {
-                app.get(url, interceptor = cfInterceptor, timeout = 30L).document
-            } else {
-                res.document
-            }
-        } catch (_: Exception) {
-            app.get(url, interceptor = cfInterceptor, timeout = 30L).document
-        }
-    }
+    override val hasQuickSearch = true
 
     override val mainPage = mainPageOf(
         "$mainUrl/page/%d/" to "Home",
@@ -64,7 +48,7 @@ class Perverzija : MainAPI() {
         page: Int,
         request: MainPageRequest
     ): HomePageResponse {
-        val document = fastGet(request.data.format(page))
+        val document = app.get(request.data.format(page), timeout = 15L).document
         val home = document.select("div.row div div.post").mapNotNull {
             it.toSearchResult()
         }
@@ -97,24 +81,27 @@ class Perverzija : MainAPI() {
     }
 
     override suspend fun search(query: String, page: Int): SearchResponseList? {
-        val encodedQuery = URLEncoder.encode(query, "UTF-8")
+        val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
         val url = if (page == 1) {
             "$mainUrl/?s=$encodedQuery"
         } else {
             "$mainUrl/page/$page/?s=$encodedQuery"
         }
 
-        val document = fastGet(url)
+        val document = app.get(url, timeout = 15L).document
         val results = document.select("div.row div div.post")
-            .ifEmpty { document.select("div.col-md-3") }
             .mapNotNull { it.toSearchResult() }
             .distinctBy { it.url }
 
         return newSearchResponseList(results, results.isNotEmpty())
     }
 
+    override suspend fun quickSearch(query: String): List<SearchResponse>? {
+        return search(query, 1)?.items
+    }
+
     override suspend fun load(url: String): LoadResponse {
-        val document = fastGet(url)
+        val document = app.get(url, timeout = 15L).document
 
         val poster = document.select("div#featured-img-id img").attr("src")
         val title = document.select("div.title-info h1.light-title.entry-title").text()
@@ -146,7 +133,7 @@ class Perverzija : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        val document = fastGet(data)
+        val document = app.get(data, timeout = 15L).document
 
         val iframeUrl = document.selectFirst("div#player-embed iframe")?.attr("src")
             ?: document.selectFirst("iframe")?.attr("src")
