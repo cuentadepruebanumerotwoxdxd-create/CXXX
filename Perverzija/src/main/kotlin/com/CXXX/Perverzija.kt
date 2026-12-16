@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
 import org.jsoup.nodes.Element
+import java.net.URLEncoder
 
 class Perverzija : MainAPI() {
     override var name = "Perverzija"
@@ -82,19 +83,20 @@ class Perverzija : MainAPI() {
     }
 
     override suspend fun search(query: String, page: Int): SearchResponseList? {
-        val url = if (query.contains(" ")) {
-            "$mainUrl/page/$page/?s=${query.replace(" ", "+")}&orderby=date"
+        val encodedQuery = URLEncoder.encode(query, "UTF-8")
+        val url = if (page == 1) {
+            "$mainUrl/?s=$encodedQuery"
         } else {
-            "$mainUrl/tag/$query/page/$page/"
+            "$mainUrl/page/$page/?s=$encodedQuery"
         }
 
-        val results = app.get(url, interceptor = cfInterceptor).document
-            .select("div.row div div.post").mapNotNull {
-                it.toSearchResult()
-            }.distinctBy { it.url }
+        val document = app.get(url, interceptor = cfInterceptor).document
+        val results = document.select("div.row div div.post")
+            .ifEmpty { document.select("div.col-md-3") }
+            .mapNotNull { it.toSearchResult() }
+            .distinctBy { it.url }
 
-        val hasNext = results.isNotEmpty()
-        return newSearchResponseList(results, hasNext)
+        return newSearchResponseList(results, results.isNotEmpty())
     }
 
     override suspend fun load(url: String): LoadResponse {
@@ -146,4 +148,3 @@ class Perverzija : MainAPI() {
         return true
     }
 }
-
