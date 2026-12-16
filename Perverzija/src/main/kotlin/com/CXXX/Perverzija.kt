@@ -19,7 +19,6 @@ import com.lagradost.cloudstream3.newSearchResponseList
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
 import org.jsoup.nodes.Element
-import java.net.URLEncoder
 
 class Perverzija : MainAPI() {
     override var name = "Perverzija"
@@ -28,7 +27,7 @@ class Perverzija : MainAPI() {
 
     override val hasDownloadSupport = true
     override val hasMainPage = true
-    override val hasQuickSearch = true
+    override val hasQuickSearch = false
 
     override val mainPage = mainPageOf(
         "$mainUrl/page/%d/" to "Home",
@@ -81,23 +80,17 @@ class Perverzija : MainAPI() {
     }
 
     override suspend fun search(query: String, page: Int): SearchResponseList? {
-        val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
-        val url = if (page == 1) {
-            "$mainUrl/?s=$encodedQuery"
+        val document = if (page == 1) {
+            app.get("${mainUrl}/?s=${query}", timeout = 15L).document
         } else {
-            "$mainUrl/page/$page/?s=$encodedQuery"
+            app.get("${mainUrl}/page/$page/?s=${query}", timeout = 15L).document
         }
 
-        val document = app.get(url, timeout = 15L).document
         val results = document.select("div.row div div.post")
             .mapNotNull { it.toSearchResult() }
             .distinctBy { it.url }
 
-        return newSearchResponseList(results, results.isNotEmpty())
-    }
-
-    override suspend fun quickSearch(query: String): List<SearchResponse>? {
-        return search(query, 1)?.items
+        return newSearchResponseList(results, hasNext = true)
     }
 
     override suspend fun load(url: String): LoadResponse {
@@ -148,3 +141,4 @@ class Perverzija : MainAPI() {
         return true
     }
 }
+
